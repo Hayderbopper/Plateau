@@ -13,8 +13,11 @@ BEGIN
     GROUPBOX        "Minimise first", -1, 7, 6, 276, 40
     AUTORADIOBUTTON "Moves (then pushes)", IDC_GOAL_MOVES, 16, 18, 120, 10, WS_GROUP | WS_TABSTOP
     AUTORADIOBUTTON "Pushes (then moves)", IDC_GOAL_PUSHES, 16, 30, 120, 10
-    LTEXT           "Run time per level (minutes):", -1, 7, 56, 130, 10
-    EDITTEXT        IDC_MINUTES, 150, 54, 50, 12, ES_NUMBER | WS_TABSTOP
+    LTEXT           "Run time per level:", -1, 7, 56, 130, 10
+    EDITTEXT        IDC_MINUTES, 150, 54, 34, 12, ES_NUMBER | WS_TABSTOP
+    LTEXT           "min", -1, 187, 56, 16, 10
+    EDITTEXT        IDC_SECONDS, 205, 54, 24, 12, ES_NUMBER | WS_TABSTOP
+    LTEXT           "s", -1, 232, 56, 10, 10
     LTEXT           "Threads (cores to use):", -1, 7, 74, 130, 10
     EDITTEXT        IDC_THREADS, 150, 72, 50, 12, ES_NUMBER | WS_TABSTOP
     LTEXT           "", IDC_THREADS_NOTE, 206, 74, 77, 10
@@ -28,6 +31,15 @@ BEGIN
     AUTOCHECKBOX    "Tick new lines found by runs, so the next run starts from them too (ping-pong)", IDC_FEED, 7, 174, 276, 10, WS_TABSTOP
     LTEXT           "Command:", -1, 7, 190, 40, 10
     EDITTEXT        IDC_PREVIEW, 7, 201, 276, 26, ES_MULTILINE | ES_READONLY | NOT WS_TABSTOP
+    GROUPBOX        "Experimental (off by default)", -1, 7, 234, 276, 68
+    AUTOCHECKBOX    "Meta steps: stuck walkers re-plan across meta positions", IDC_META, 16, 246, 260, 10, WS_TABSTOP
+    AUTOCHECKBOX    "Chained windows, checkpoints:", IDC_CHAIN, 16, 262, 112, 10, WS_TABSTOP
+    EDITTEXT        IDC_CHAINN, 130, 261, 26, 12, WS_TABSTOP
+    LTEXT           "(-1 = one chain over the whole line)", -1, 160, 263, 120, 10
+    LTEXT           "Share of steps that are chained:", -1, 28, 280, 100, 10
+    EDITTEXT        IDC_CHAINP, 130, 278, 26, 12, ES_NUMBER | WS_TABSTOP
+    LTEXT           "%", -1, 160, 280, 10, 10
+    AUTOCHECKBOX    "Loose seeding", IDC_CHAINLOOSE, 186, 279, 90, 10, WS_TABSTOP
     GROUPBOX        "Window line (how many pushes each step re-plans)", -1, 292, 6, 267, 296
     AUTORADIOBUTTON "Range", IDC_WM_RANGE, 300, 18, 44, 10, WS_GROUP | WS_TABSTOP
     AUTORADIOBUTTON "S-Curve", IDC_WM_SCURVE, 346, 18, 76, 10
@@ -89,4 +101,31 @@ BEGIN
     EDITTEXT        IDC_NAME, 7, 20, 216, 12, ES_AUTOHSCROLL | WS_TABSTOP
     DEFPUSHBUTTON   "OK", IDOK, 117, 48, 50, 14
     PUSHBUTTON      "Cancel", IDCANCEL, 173, 48, 50, 14
+END
+
+IDD_RANGE DIALOGEX 0, 0, 300, 92
+STYLE DS_MODALFRAME | DS_CENTER | WS_POPUP | WS_CAPTION | WS_SYSMENU | DS_SHELLFONT
+CAPTION "Run levels A to B"
+FONT 9, "Segoe UI"
+BEGIN
+    LTEXT           "From level:", -1, 7, 9, 40, 10
+    COMBOBOX        IDC_RANGE_FROM, 50, 7, 243, 200, CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
+    LTEXT           "To level:", -1, 7, 27, 40, 10
+    COMBOBOX        IDC_RANGE_TO, 50, 25, 243, 200, CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
+    LTEXT           "", IDC_RANGE_NOTE, 7, 45, 286, 20
+    DEFPUSHBUTTON   "Run", IDOK, 187, 71, 50, 14
+    PUSHBUTTON      "Cancel", IDCANCEL, 243, 71, 50, 14
+END
+
+IDD_LLKEY DIALOGEX 0, 0, 300, 104
+STYLE DS_MODALFRAME | DS_CENTER | WS_POPUP | WS_CAPTION | WS_SYSMENU | DS_SHELLFONT
+CAPTION "Let's Logic API key"
+FONT 9, "Segoe UI"
+BEGIN
+    LTEXT           "Your API key is on your Let's Logic member preferences page (it is not your password). Plateau keeps it on this PC only, encrypted for your Windows account in plateau_gui.ini.", -1, 7, 7, 286, 28
+    EDITTEXT        IDC_LLKEY, 7, 38, 286, 12, ES_AUTOHSCROLL | ES_PASSWORD | WS_TABSTOP
+    AUTOCHECKBOX    "Show key", IDC_LLSHOW, 7, 55, 60, 10, WS_TABSTOP
+    LTEXT           "Leave the box empty and press OK to forget the key.", -1, 7, 68, 286, 10
+    DEFPUSHBUTTON   "OK", IDOK, 187, 84, 50, 14
+    PUSHBUTTON      "Cancel", IDCANCEL, 243, 84, 50, 14
 END

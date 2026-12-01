@@ -213,6 +213,7 @@ static bool addElite(const Line& L, const char* tag) {
 }
 
 #include "replan.inc"
+#include "metapass.inc"
 #include "crossover.inc"
 #include "fastwalk.inc"
 #include "calib.inc"
@@ -283,6 +284,11 @@ static const OptInfo OPTS[] = {
     {"SML1", "0", "S-curve modes (ARM=-3, -6..-9): shortest medium step in pushes (0 = ML1); big steps start at the longest"},
     {"SML2", "0", "S-curve modes: longest medium step in pushes"},
     {"MB", "20000", "medium arm: node budget of one step"},
+    {"CHAIN", "0", "experimental: n > 0 = chained windows; -1 = one chain over the whole line, start to finish, every step. A step cuts the line at n checkpoints in a row from a cursor that moves along the line (gaps drawn like normal windows); the beam runs from each checkpoint to a ball at the next and keeps the cheapest splice"},
+    {"CHAINP", "100", "CHAIN: percent of steps that are chained (the rest are normal windows)"},
+    {"CHAINLOOSE", "1", "CHAIN: 1 = the next beam also starts from the beam states that touched the ball, 0 = only from the checkpoint's board (exact)"},
+    {"CHAINSEEDS", "50", "CHAIN, loose: most seed states carried from one ball to the next beam"},
+    {"CHAINX", "0", "CHAIN: extra layers searched after the first meeting with a ball"},
     {"HBLAY", "50", "hook and ball: nodes kept per layer"},
     {"HBBR", "10", "hook and ball: children kept per node"},
     {"HBWH", "2", "hook and ball: weight of the remaining-pushes estimate when sorting a layer"},
@@ -298,6 +304,18 @@ static const OptInfo OPTS[] = {
     {"RPK", "3", "exact replan: most boxes per set (1-3)"},
     {"RPMAX", "3", "exact replan: seconds per slot at most"},
     {"RPB", "200000", "exact replan: node budget per box set (a quarter of it for 3 boxes)"},
+    {"META", "0", "experimental meta-position windows: 1 = a walker takes a meta step every METAT s; 2 = meta steps only (no walk, for comparison); 3 = only walkers that are stuck take meta steps (after METASTUCK steps without improving, then every METAEVERY steps)"},
+    {"METAWH", "1", "META: weight on the remaining-pushes estimate when ordering the window search (>1 = greedier, finds cheaper routes sooner, no longer the cheapest)"},
+    {"METACB", "0", "META: > 0 = cut the line only at true exits: a push that can't be pushed straight back gets a search of up to this many boards for a way back (found = not a cut)"},
+    {"METASPAN", "4", "META: most meta positions one window spans (1-16)"},
+    {"METASIDE", "0", "META: 1 = a meta step may also take an equally good, different route (a sideways move to get unstuck)"},
+    {"METAWT", "unlimited", "META: milliseconds one window search may spend"},
+    {"METASTUCK", "1500", "META=3: steps without improvement before a walker takes meta steps"},
+    {"METAEVERY", "300", "META=3: steps between a stuck walker's meta steps"},
+    {"METAT", "1", "META=1: seconds between meta steps"},
+    {"METAMAX", "2", "META: seconds one meta step may spend"},
+    {"METAN", "200000", "META: A* node budget of one window search"},
+    {"METAW", "80", "META: longest window in pushes"},
 };
 static void printHelp() {
     printf("Plateau - Sokoban solution optimizer\n\n"
@@ -335,12 +353,13 @@ int main(int argc, char** argv) {
     if (!gi("CALIB", 0)) { // the start line, re-rendered with shortest walks
         FILE* f = fopen(OUTF.c_str(), "a"); if (f) { fprintf(f, "Solution: %lld moves, %lld pushes (Plateau start, shortest walks, verified)\n%s\n\n", (long long)pool[0].L.moves, (long long)pool[0].L.pushes, pool[0].L.lurd.c_str()); fclose(f); } }
     replanners.resize(THREADS); for (auto& r : replanners) r.init();
-    hbs.resize(THREADS); for (auto& h : hbs) h.init();
+    hbs.resize(THREADS); for (auto& h : hbs) h.init(); chs.resize(THREADS); for (auto& h : chs) h.init();
     FW_SLACK = gi("SLACK", METRIC ? 4 : 10); FW_SLM = gi("SLACKM", -1); FW_SLP = gi("SLACKP", -1);
     FW_RESTART = gi("RESTART", 6000); FW_KICK = gi("KICK", 50); FW_SEED = gi("SEED", 1);
     FW_ARM = gi("ARM", -3); FW_EPS = gd("EPS", FW_EPS); FW_ESC = gi("ESC", 1); FW_ESC1 = gi("ESC1", 3000); FW_ESC2 = gi("ESC2", 12000); FW_BELLC = gd("BELLC", FW_BELLC); FW_BELLS = gd("BELLS", FW_BELLS); FW_LOGS0 = gd("LOGS0", FW_LOGS0); FW_LOGW = gd("LOGW", FW_LOGW); FW_LOGTAU = gd("LOGTAU", FW_LOGTAU); FW_LOGCAP = gi("LOGCAP", 0); FW_BANDLO = gd("BANDLO", FW_BANDLO); FW_BANDHI = gd("BANDHI", FW_BANDHI); FW_LOGT = gd("LOGT", FW_LOGT); FW_PROF = gi("PROF", 0);
     { FArm& M = FARMS[1]; M.lmin = gi("ML1", M.lmin); M.lmax = gi("ML2", M.lmax); M.k1 = gi("MK1", M.k1); M.k2 = gi("MK2", M.k2); M.budget = gi("MB", M.budget);
       if (FW_ARM <= -3 && FW_ARM != -4 && FW_ARM != -5 && gi("SML1", 0) > 0) { M.lmin = (int)gi("SML1", 0); M.lmax = max<int>(M.lmin, (int)gi("SML2", 0)); } }
+    CH_SEGS = max<int>(-1, min<int>(16, (int)gi("CHAIN", 0))); CH_P = (int)gi("CHAINP", 100); CH_LOOSE = (int)gi("CHAINLOOSE", 1); CH_SEEDS = max<int>(1, (int)gi("CHAINSEEDS", 50)); CH_X = max<int>(0, (int)gi("CHAINX", 0));
     HB_LAYER = gi("HBLAY", 50); HB_BRANCH = gi("HBBR", 10); HB_WH = gi("HBWH", 2);
     FW_PFSEED = gi("PFSEED", 0); FW_ALTF = gd("ALTF", FW_ALTF);
     FW_XO = gi("XO", 1); FW_BANK = gi("BANK", 256); FW_XOT = gd("XOT", FW_XOT);
@@ -375,7 +394,34 @@ int main(int argc, char** argv) {
     else if (FW_ARM == -12) LOG("fast walk: %.0fs on %d threads; window line recalibrated every %.0f s on the best line (S-curve while there is no signal), keeping lines up to %d %s worse than the best\n", TIME, THREADS, FW_RECAL, FW_SLACK, METRIC ? "pushes" : "moves");
     else if (FW_ARM == -3 || FW_ARM <= -6) LOG("fast walk: %.0fs on %d threads; medium steps, big steps with an S-curve chance (middle at %.0f steps without improvement, width %.0f), keeping lines up to %d %s worse than the best\n", TIME, THREADS, FW_LOGS0, FW_LOGW, FW_SLACK, METRIC ? "pushes" : "moves");
     else LOG("fast walk: %.0fs on %d threads; automatic mix of step sizes, keeping lines up to %d %s worse than the best\n", TIME, THREADS, FW_SLACK, METRIC ? "pushes" : "moves");
+    MP_ON = (int)gi("META", 0); MP_T = gd("METAT", 1.0); MP_MAX = gd("METAMAX", 2.0); MP_NODES = gi("METAN", 200000); MP_WMAX = (int)gi("METAW", 80); MP_STUCK = gi("METASTUCK", 1500); MP_WH = gd("METAWH", 1.0); MP_SIDE = (int)gi("METASIDE", 0); MP_CB = gi("METACB", 0); MP_SPAN = max<int>(1, min<int>(16, (int)gi("METASPAN", 4))); MP_WT = gd("METAWT", 1e9); MP_EVERY = max<i64>(8, gi("METAEVERY", 300));
+    MPS.resize(THREADS); for (auto& m : MPS) m.init();
+    if (MP_ON == 2) { LOG("meta steps only: %.0fs on %d threads\n", TIME, THREADS);
+        #pragma omp parallel num_threads(THREADS)
+        { int tid = 0;
+#ifdef _OPENMP
+          tid = omp_get_thread_num();
+#endif
+          mt19937 rng(FW_SEED * 1000003u + 7919 * tid); Line L; double lastLog = nowSec();
+          { 
+            #pragma omp critical
+            { L = pool[0].L; } }
+          while (nowSec() < T0 + TIME) {
+            { 
+              #pragma omp critical
+              { if (lineCost(pool[0].L) < lineCost(L)) L = pool[0].L; } }
+            Line L2 = L; if (metaStep(L2, rng, tid)) { L = L2;
+                #pragma omp critical
+                { addElite(L, "meta position"); } }
+            if (tid == 0 && nowSec() - lastLog >= FW_LOGT) { lastLog = nowSec();
+                #pragma omp critical
+                { LOG("[%7.1fs] meta: %lld windows, %lld better, best %lld/%lld\n", nowSec() - T0, (long long)MP_RUNS.load(), (long long)MP_WINS.load(), (long long)pool[0].L.moves, (long long)pool[0].L.pushes); } } } }
+    } else
     if (gi("ALT", 1)) fastWalkAlternating(T0 + TIME, gi("CYCLE", 0)); else fastWalk(T0 + TIME, {}, nullptr);
+    if (MP_ON) metaStats();
+    if (MP_ON && MP_CB) LOG("meta cut checks: %lld searches, %lld found a way back (not a cut)\n", (long long)MP_CBN.load(), (long long)MP_CBBACK.load());
+    if (MP_ON) LOG("meta-position windows: %lld meta steps, %lld searched, %lld better lines, %lld without a cheaper route\n", (long long)MP_STUCKN.load(), (long long)MP_RUNS.load(), (long long)MP_WINS.load(), (long long)MP_FAIL.load());
+    if (CH_SEGS) LOG("chained steps: %lld, splices found %lld, kept %lld; checkpoints reached: %lld %lld %lld %lld %lld\n", (long long)CH_STEPS.load(), (long long)CH_FIXES.load(), (long long)CH_KEPT.load(), (long long)CH_DEPTH[0].load(), (long long)CH_DEPTH[1].load(), (long long)CH_DEPTH[2].load(), (long long)CH_DEPTH[3].load(), (long long)CH_DEPTH[4].load());
     if (FW_RP) LOG("exact replan slots: %lld runs, %lld improvements\n", (long long)RP_RUNS.load(), (long long)RP_WINS.load());
     if (FW_XO) LOG("crossover: %lld runs, %lld new bests\n", (long long)XO_RUNS.load(), (long long)XO_WINS.load());
     LOG("done: best %lld/%lld after %lld steps (%lld lines kept)\n", (long long)pool[0].L.moves, (long long)pool[0].L.pushes, (long long)FW_STEPS.load(), (long long)FW_ACC.load());

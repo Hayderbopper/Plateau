@@ -37,3 +37,16 @@
 #define IDC_WRATE        1037
 #define IDC_WM_EQUAL     1038
 #define IDC_WRECALIMP    1039
+#define IDC_SECONDS      1040
+#define IDD_RANGE        104
+#define IDC_RANGE_FROM   1041
+#define IDC_RANGE_TO     1042
+#define IDC_RANGE_NOTE   1043
+#define IDD_LLKEY        105
+#define IDC_LLKEY        1044
+#define IDC_LLSHOW       1045
+#define IDC_META         1046
+#define IDC_CHAIN        1047
+#define IDC_CHAINN       1048
+#define IDC_CHAINP       1049
+#define IDC_CHAINLOOSE   1050

@@ -16,7 +16,13 @@ Windows, 64-bit. A GUI (`plateau_gui.exe`) and a command-line engine (`plateau.e
 **GUI**
 1. Run `plateau_gui.exe`.
 2. Open or paste a level with at least one solution (Open, or drag a file onto the window).
-3. Pick *Moves* or *Pushes* in Settings, then **Run this level**. Found lines appear in the list as they arrive. They are also saved in `results\<level>\` (`best_moves.txt` / `best_pushes.txt`).
+3. Pick *Moves* or *Pushes* in Settings, then start a run:
+   - **Optimize selected** starts from the solutions highlighted in the list.
+   - **Optimize ticked** starts from every solution with a tick.
+   - **Run levels** runs all levels of a collection, or levels A to B, one after another.
+
+   Found lines appear in the list as they arrive. They are also saved in `results\<level>\` (`best_moves.txt` / `best_pushes.txt`).
+4. To send solutions to [Let's Logic](https://letslogic.com), enter your API key (from your Let's Logic member preferences) under Open > Let's Logic API key. Then right-click solutions > *Submit selected to Let's Logic*, or use Open > *Submit this level's best solutions*. The level needs its Let's Logic ID as its name. The key is stored only on your PC, encrypted for your Windows account.
 
 **Batch file**: put the level and your solution lines in `input.txt`, double-click `plateau.bat`, then choose 1 (moves) or 2 (pushes).
 
@@ -53,6 +59,13 @@ How long the window of each step is. The graph under the selector shows the chan
 - **Inverse** (experimental): flips the odds. For Equal, the odds follow the hit rate itself.
 
 Command line: `WMODE=equal|scurve|range|curve`, `WLO`, `WHI`, `WCENTER`, `WSIGMA`, `WADAPT`, `WINV`, `RECAL` (0 = after each improvement), `RECALBUD`, `WRATE`.
+
+## Experimental options (Settings > Experimental, off by default)
+
+- **Meta steps** (`META=3 METAWT=250 METAWH=2 METASIDE=1`). A walker that has gone `METASTUCK` steps without improving cuts its line at pushes that can't be undone ("exits" between meta positions) and re-plans the stretch across up to `METASPAN` of them with an A* in which every box may move. Helps most on long levels where the walk gets stuck.
+- **Chained windows** (`CHAIN=n`, 1-16, or `-1` for one chain over the whole line). Instead of one window at a random place, a step cuts the line at n checkpoints in a row and runs hook and ball from each checkpoint to the next, keeping the cheapest splice. `CHAINP` = share of steps that are chained, `CHAINLOOSE=1` (default) also seeds each beam with the states that reached the previous checkpoint.
+
+With both off, the engine runs the same search as 0.1. See the [changelog](CHANGELOG.md) for measured effects.
 
 ## Main options
 

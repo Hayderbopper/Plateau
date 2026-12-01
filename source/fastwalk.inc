@@ -93,6 +93,64 @@ static int drawWindow(int whole, i64 sinceBest, const vector<double>* fitted, mt
     for (size_t w = 1; w < pr.size(); w++) { u -= pr[w]; if (u <= 0) return (int)w; }
     return (int)pr.size() - 1;
 }
+#include "chain.inc"
+// one chained step on this walker's line (CHAIN=n): checkpoints from the walker's cursor onwards, see chain.inc
+static bool chainStep(int tid, mt19937& rng, const Line& L, u64 Lc, const vector<u64>& pre, const vector<vector<u64>>& lay, const vector<int>& pl,
+                      int& cur, int len0, int k, i64 bud, i64 sinceBest, const vector<double>* dyn, vector<double>& wpr, u64 lim, Pushes& np, u64& newC, int& spanLen, int& kUsed) {
+    int n = L.P.box.size(); if (n < 3) return false;
+    if (cur < 0) cur = rng() % (n - 1); if (cur >= n - 2) cur = 0;
+    int c0 = cur; vector<int> cps; int pos = c0;
+    for (int e = 0; CH_SEGS < 0 || e < CH_SEGS; e++) { int Lb = e == 0 ? len0 : (FW_ARM == -20 ? drawWindow(max(1, n - 1), sinceBest, dyn, rng, wpr) : len0);
+        pos += max(1, Lb); if (pos >= n - 1) { pos = n - 1; cps.push_back(pos); break; } cps.push_back(pos); }
+    int b = cps.back(), span = b - c0; cur = b;   // the next step starts where this one ends (moved below if the line changes)
+    CH_STEPS++;
+    static thread_local vector<int> sqId, sqStamp; static thread_local int sqS = 0; if ((int)sqId.size() != N) { sqId.assign(N, -1); sqStamp.assign(N, 0); }
+    sqS++; int nid = 0; vector<int> ids(span, 0), startSq;
+    auto getId = [&](int sq) { return sqStamp[sq] == sqS ? sqId[sq] : -1; };
+    for (int i = c0; i < b; i++) { int s = L.P.box[i]; int id = getId(s);
+        if (id < 0) { id = nid++; startSq.push_back(s); }
+        ids[i - c0] = id; sqStamp[s] = sqS; sqId[s] = -1; int t = nb[s][L.P.dir[i]]; sqStamp[t] = sqS; sqId[t] = id; }
+    vector<char> excl(nid + 1, 0); { int bId = getId(L.P.box[b]); if (bId >= 0) excl[bId] = 1; }
+    for (size_t e = 0; e + 1 < cps.size(); e++) excl[ids[cps[e] - c0]] = 1;   // boxes pushed at a checkpoint stay in the skeleton
+    vector<int> cand; for (int x = 0; x < nid; x++) if (!excl[x]) cand.push_back(x);
+    if (cand.empty()) return false;
+    k = min<int>(k, cand.size()); k = min(k, FW_KMAX); kUsed = k;
+    if (rng() % 2) { int s0 = cand[rng() % cand.size()]; vector<pair<int,int>> d;
+        for (int x : cand) d.push_back({WD[(size_t)startSq[s0] * N + startSq[x]] * 16 + (int)(rng() % 16), x});
+        sort(d.begin(), d.end()); for (int i = 0; i < k; i++) cand[i] = d[i].second; cand.resize(k); }
+    else { shuffle(cand.begin(), cand.end(), rng); cand.resize(k); }
+    vector<char> isR(nid, 0); for (int x : cand) isR[x] = 1;
+    vector<int> wBox(L.P.box.begin() + c0, L.P.box.begin() + b + 1), wDir(L.P.dir.begin() + c0, L.P.dir.begin() + b + 1);
+    vector<char> inR(span + 1, 0); for (int i = 0; i < span; i++) inR[i] = isR[ids[i]];
+    vector<int> rel; for (int cp : cps) rel.push_back(cp - c0);
+    int rs[16]; vector<array<int, 16>> rgAt(cps.size());
+    { vector<int> p2(startSq); size_t e = 0; for (int x = 0; x < k; x++) rs[x] = startSq[cand[x]];
+      for (int i = 0; i <= span; i++) { while (e < rel.size() && rel[e] == i) { for (int x = 0; x < k; x++) rgAt[e][x] = p2[cand[x]]; e++; }   // checkpoint pushes are skeleton pushes
+          if (i < span) p2[ids[i]] = nb[wBox[i]][wDir[i]]; } }
+    int forbid = -1;
+    if ((int)(rng() % 100) < FW_KICK) { vector<int> via; for (int i = 0; i < span; i++) if (inR[i]) { int t = nb[wBox[i]][wDir[i]]; bool end = false;
+            for (int x = 0; x < k; x++) { if (t == rs[x]) end = true; for (auto& g : rgAt) if (t == g[x]) end = true; } if (!end) via.push_back(t); }
+        if (via.empty()) return false; forbid = via[rng() % via.size()]; }
+    vector<u64> bounds; for (int cp : cps) { u64 oldW = pre[cp + 1] - pre[c0]; bounds.push_back(lim - (Lc - oldW) + 1); }
+    vector<ChainFix> fixes; i64 nodes;
+    bool okR = chs[tid].run(lay[c0].data(), pl[c0], wBox, wDir, inR, rel, rs, rgAt, k, bounds, bud * (i64)cps.size(), forbid, fixes, nodes);
+    if (CH_SEGS < 0) {   // CHAIN=-1: the chain runs to the end of the line; where it breaks, the next step carries on from there
+        int r = fixes.empty() ? cps[0] : cps[fixes.back().e]; cur = r >= n - 1 ? 0 : r; }
+    if (!okR) return false;
+    int bestF = -1; u64 bestC = UINT64_MAX;
+    for (int f = 0; f < (int)fixes.size(); f++) { const ChainFix& fx = fixes[f]; int cp = cps[fx.e]; u64 oldW = pre[cp + 1] - pre[c0]; u64 nc = Lc - oldW + fx.c;
+        if (nc > lim || nc >= bestC) continue;
+        if ((int)fx.box.size() == cp - c0 + 1 && equal(fx.box.begin(), fx.box.end(), L.P.box.begin() + c0) && equal(fx.dir.begin(), fx.dir.end(), L.P.dir.begin() + c0)) continue;   // the old stretch
+        bestC = nc; bestF = f; }
+    if (bestF < 0) return false;
+    const ChainFix& fx = fixes[bestF]; int cp = cps[fx.e]; CH_FIXES++;
+    np.box.assign(L.P.box.begin(), L.P.box.begin() + c0); np.dir.assign(L.P.dir.begin(), L.P.dir.begin() + c0);
+    np.box.insert(np.box.end(), fx.box.begin(), fx.box.end()); np.dir.insert(np.dir.end(), fx.dir.begin(), fx.dir.end());
+    np.box.insert(np.box.end(), L.P.box.begin() + cp + 1, L.P.box.end()); np.dir.insert(np.dir.end(), L.P.dir.begin() + cp + 1, L.P.dir.end());
+    newC = bestC; spanLen = cp - c0; int delta = (int)fx.box.size() - (cp - c0 + 1);
+    if (CH_SEGS > 0) cur = b + delta; else if (cur > 0) cur += delta;
+    return true;
+}
 static int FW_WLSAVE = 0; static double FW_RECALMIN = 3, FW_RECALMAX = 30; static u64 DYN_LASTC = ~0ULL;   // RECAL=0: re-measure on each new best (at least RECALMIN s apart, at least every RECALMAX s)
 static vector<double> DYN_CUM; static int DYN_VER = 0; static bool DYN_OK = false; static double DYN_T = -1e18;   // ARM=-12 shared curve
 // seeds: start lines (empty = the elite pool); finals (optional): each walker's best line at the end
@@ -113,9 +171,11 @@ static void fastWalk(double tend, const vector<Line>& seeds, vector<Line>* final
         vector<u64> pre; vector<vector<u64>> lay; vector<int> pl; pushCosts(L.P, pre, lay, pl);
         vector<int> wBox, wDir, oBox, oDir, ids, sqId(N, -1), sqStamp(N, 0); vector<char> inR; int sqS = 0;
         vector<double> dynCum, wpr; int dynVer = -1; bool dynOK = false;   // ARM=-12: this walker's copy of the recalibrated curve
+        int chCur = -1;   // CHAIN: where this walker's next chained step starts
         vector<i64> impGaps; i64 impSteps = 0; u64 impC = ~0ULL;   // ARM=-6/-7: this walker's recent steps between improvements
         int c8 = -1; i64 seg8 = 0; double t8 = 0, g8 = 0; u64 c8C = ~0ULL;   // ARM=-8: current midpoint choice, its segment's steps, start time, gain, last best seen
         i64 localSteps = 0; double lastLog = nowSec();
+        i64 mpLastAt = -(1LL << 40);   // META=3: sinceBest value at this walker's last meta step
         // memory of steps already tried on the current line (cleared whenever the line changes)
         unordered_set<u64> tried; i64 stale = 0;
         auto lineChanged = [&]() { tried.clear(); stale = 0; };
@@ -160,6 +220,17 @@ static void fastWalk(double tend, const vector<Line>& seeds, vector<Line>* final
                                     #pragma omp critical
                                     { if (FW_XO) bankAdd(L.P); addElite(L, "exact replan"); }
                                     break; } } } } } }
+                if (MP_ON) { bool mine = false;   // META=1: one walker every MP_T seconds; META=3: a walker stuck for METASTUCK steps, every METAEVERY steps
+                    if (MP_ON == 3) { if (sinceBest < mpLastAt) mpLastAt = -(1LL << 40);
+                        if (sinceBest >= MP_STUCK && sinceBest - mpLastAt >= MP_EVERY) { mine = true; mpLastAt = sinceBest; } }
+                    else {
+                    #pragma omp critical
+                    { static double mpLast = 0; if (now - mpLast >= MP_T) { mpLast = now; mine = true; } } }
+                    if (mine) MP_STUCKN++;
+                    if (mine && metaStep(L, rng, tid)) { Lc = lineCost(L); pushCosts(L.P, pre, lay, pl); lineChanged(); FW_ACC++;
+                        if (Lc < bestC) { bestC = Lc; bestL = L; sinceBest = 0; }
+                        #pragma omp critical
+                        { if (FW_XO) bankAdd(L.P); addElite(L, "meta position"); } } }
                 if (tid == 0 && now - lastLog >= FW_LOGT) { lastLog = now;
                     #pragma omp critical
                     { LOG("[%7.1fs] fast walk: %lld steps (%.0f/s), %lld new lines kept, best %lld/%lld |", now - T0, (long long)FW_STEPS.load(), FW_STEPS.load() / max(1e-9, now - T0), (long long)FW_ACC.load(), (long long)pool[0].L.moves, (long long)pool[0].L.pushes);
@@ -267,6 +338,21 @@ static void fastWalk(double tend, const vector<Line>& seeds, vector<Line>* final
                 #pragma omp atomic
                 FA_STEPS[arm]++; } } armDone{arm, tStep, &bestC, bestBefore};
             int len = bellLen >= 0 ? bellLen : (A.lmin >= 100000 ? n - 1 : A.lmin + rng() % (A.lmax - A.lmin + 1)); len = min(len, n - 1);
+            if (CH_SEGS != 0 && (int)(rng() % 100) < CH_P) {   // chained checkpoints instead of one random window
+                int kk = bellLen >= 0 ? bellK : A.k1 + rng() % (A.k2 - A.k1 + 1); i64 bud = bellLen >= 0 ? bellBud : A.budget;
+                int slackNow = (FW_SLM >= 0 && METRIC == 0) ? FW_SLM : (FW_SLP >= 0 && METRIC == 1) ? FW_SLP : FW_SLACK;
+                u64 lim = bestC + ((u64)slackNow << SH); if (Lc > lim) lim = Lc;
+                Pushes np; u64 newC; int spanLen = 0, kU = 0;
+                if (!chainStep(tid, rng, L, Lc, pre, lay, pl, chCur, len, kk, bud, sinceBest, (((FW_WM == 3 && FW_WADAPT) || FW_WM == 4) && dynOK) ? &dynCum : nullptr, wpr, lim, np, newC, spanLen, kU)) continue;
+                L.P = np; FW_ACC++; CH_KEPT++; pushCosts(L.P, pre, lay, pl); Lc = pre[L.P.box.size()]; lineChanged();
+                if (FW_XO) {
+                    #pragma omp critical
+                    bankAdd(L.P); }
+                if (Lc < bestC) { bestC = Lc; sinceBest = 0;
+                    Line nl; if (render(L.P, nl) && lineCost(nl) == Lc) { L = nl; bestL = nl;
+                        #pragma omp critical
+                        { if (Lc < pool[0].c) { char tag[64]; snprintf(tag, sizeof tag, "chain %d k=%d len=%d", tid, kU, spanLen); addElite(nl, tag); } else addElite(nl, "chain"); } } }
+                continue; }
             int a = rng() % (n - len);
             int b = a + len; // pushes a..b-1 may change, b stays
             // box ids inside the stretch
